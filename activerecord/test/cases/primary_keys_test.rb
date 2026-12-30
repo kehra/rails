@@ -354,6 +354,20 @@ class PrimaryKeysTest < ActiveRecord::TestCase
     assert_not child.attributes_builder.default_keys.include?("id")
   end
 
+  def test_partial_select_ignores_primary_key_default_but_keeps_virtual_defaults
+    model = Class.new(ActiveRecord::Base) do
+      self.table_name = "topics"
+      attribute :id, :integer, default: 42
+      attribute :source, :string, default: "virtual"
+    end
+
+    assert_equal 42, model.new.id
+    record = model.select(:title).first
+    assert_nil record.id
+    assert_nil record.id_in_database
+    assert_equal "virtual", record.source
+  end
+
   def test_auto_detect_primary_key_from_schema
     MixedCaseMonkey.reset_primary_key
     assert_equal "monkeyID", MixedCaseMonkey.primary_key
@@ -588,6 +602,32 @@ class CompositePrimaryKeyTest < ActiveRecord::TestCase
 
     assert_nil book.author_id
     assert_equal [nil, nil], book.id
+  end
+
+  def test_partial_select_does_not_use_a_composite_primary_key_column_default
+    @connection.create_table(:revisions, primary_key: [:article_id, :number]) do |t|
+      t.integer :article_id
+      t.integer :number, default: 1
+      t.string :title
+    end
+    revision = Class.new(ActiveRecord::Base) { self.table_name = "revisions" }
+    assert_equal 1, revision.new.number
+    revision.create!(article_id: 7, number: 1, title: "first")
+    revision.create!(article_id: 7, number: 2, title: "second")
+
+    record = revision.select(:article_id, :title).find([7, 2])
+    assert_nil record.number
+    assert_equal [7, nil], record.id
+    assert_equal [7, nil], record.id_in_database
+    assert_not record.update_column(:title, "edited")
+    record.update(title: "updated")
+    record.destroy
+    assert_equal ["first", "second"], revision.order(:number).pluck(:title)
+
+    assert revision.find([7, 2]).update_column(:title, "edited")
+    assert_equal ["first", "edited"], revision.order(:number).pluck(:title)
+  ensure
+    @connection.drop_table :revisions, if_exists: true
   end
 
   def test_assigning_a_non_array_value_to_model_with_composite_primary_key_raises

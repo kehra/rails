@@ -5,21 +5,6 @@ module ActiveRecord
     # SchemaContext owns all schema-derived state for a model: columns,
     # attribute types, column defaults, and query constraints.
     class SchemaContext # :nodoc:
-      # The attributes that records loaded from the database fall back to
-      # defaults for when the row doesn't have them: the primary key, and
-      # attributes that aren't database columns. Other missing columns stay
-      # uninitialized.
-      class DatabaseDefaultKeys # :nodoc:
-        def initialize(primary_key, columns_hash)
-          @primary_key = primary_key
-          @columns_hash = columns_hash
-        end
-
-        def include?(name)
-          @primary_key.include?(name) || !@columns_hash.key?(name)
-        end
-      end
-
       # Attributes owns a model's attribute-derived state: attribute
       # defaults, attribute types, and column defaults.
       class Attributes # :nodoc:
@@ -33,8 +18,15 @@ module ActiveRecord
           @types = defaults.cast_types.tap do |hash|
             hash.default = ActiveModel::Type.default_value
           end
-          default_keys = DatabaseDefaultKeys.new(context.model_class.primary_key_definition, context.columns_hash)
-          @builder = ActiveModel::AttributeSet::Builder.new(@types, defaults, default_keys)
+
+          # Only virtual attributes keep their defaults on loaded records.
+          # An omitted primary key must read as nil, since its default could identify another row.
+          database_defaults = defaults.except(*context.column_names)
+          context.model_class.primary_key_definition.each do |name|
+            database_defaults[name] = ActiveModel::Attribute.from_database(name, nil, @types[name])
+          end
+
+          @builder = ActiveModel::AttributeSet::Builder.new(@types, database_defaults, database_defaults.keys)
           @column_defaults = defaults.to_hash.freeze if defaults.read_only?
         end
 

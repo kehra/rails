@@ -1,3 +1,10 @@
+*   Fix partial selects using default values for omitted primary key columns.
+
+    An omitted primary key column now reads as `nil`, preventing updates and
+    deletes from targeting a different row whose key matches the default.
+
+    *kehra*
+
 *   Fix `in_batches(use_ranges: true)` yielding relations that keep an ignored `default_order`.
 
     Batching ignores `default_order` like an explicit order, but the ranged
