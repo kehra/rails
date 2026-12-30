@@ -368,6 +368,36 @@ class PrimaryKeysTest < ActiveRecord::TestCase
     assert_equal "virtual", record.source
   end
 
+  def test_partial_select_does_not_deserialize_an_omitted_primary_key
+    type = Class.new(ActiveRecord::Type::Integer) do
+      def deserialize(value)
+        super || 1
+      end
+    end
+    model = Class.new(ActiveRecord::Base) do
+      self.table_name = "topics"
+      attribute :id, type.new
+    end
+
+    record = model.select(:title).find(2)
+    assert_nil record.id
+    assert_nil record.id_in_database
+    assert_not record.update_column(:title, "edited")
+    record.update(title: "updated")
+    assert_nil record.id_in_database
+    assert_no_difference("model.count") { record.destroy }
+  end
+
+  def test_virtual_primary_key_keeps_its_default_on_loaded_records
+    model = Class.new(ActiveRecord::Base) do
+      self.table_name = "topics"
+      self.primary_key = :external_key
+      attribute :external_key, :string, default: "virtual"
+    end
+
+    assert_equal "virtual", model.find_by!(type: nil).id
+  end
+
   def test_auto_detect_primary_key_from_schema
     MixedCaseMonkey.reset_primary_key
     assert_equal "monkeyID", MixedCaseMonkey.primary_key

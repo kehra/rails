@@ -5,6 +5,18 @@ module ActiveRecord
     # SchemaContext owns all schema-derived state for a model: columns,
     # attribute types, column defaults, and query constraints.
     class SchemaContext # :nodoc:
+      # An omitted key is unknown even if its type deserializes nil to a
+      # value that identifies another row. Keep it unknown across saves.
+      class UnselectedPrimaryKey < ActiveModel::Attribute # :nodoc:
+        def type_cast(*)
+          nil
+        end
+
+        def forgetting_assignment
+          dup
+        end
+      end
+
       # Attributes owns a model's attribute-derived state: attribute
       # defaults, attribute types, and column defaults.
       class Attributes # :nodoc:
@@ -20,10 +32,11 @@ module ActiveRecord
           end
 
           # Only virtual attributes keep their defaults on loaded records.
-          # An omitted primary key must read as nil, since its default could identify another row.
           database_defaults = defaults.except(*context.column_names)
           context.model_class.primary_key_definition.each do |name|
-            database_defaults[name] = ActiveModel::Attribute.from_database(name, nil, @types[name])
+            if context.columns_hash.key?(name)
+              database_defaults[name] = UnselectedPrimaryKey.new(name, nil, @types[name])
+            end
           end
 
           @builder = ActiveModel::AttributeSet::Builder.new(@types, database_defaults, database_defaults.keys)
